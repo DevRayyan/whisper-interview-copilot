@@ -165,6 +165,20 @@ class WhisperApiTest extends TestCase
             ->assertOk()->assertJsonPath('text', 'Tell me about yourself.');
     }
 
+    public function test_transcribe_waits_and_retries_when_the_speech_model_is_busy(): void
+    {
+        config(['whisper.groq.key' => 'test-key']);
+        Http::fake(['api.groq.com/*' => Http::sequence()
+            ->push(['error' => ['message' => 'rpm']], 429, ['retry-after' => '1'])
+            ->push(['text' => 'Why this role?'], 200)]);
+        $user = User::factory()->create();
+
+        $this->actingAs($user, 'sanctum')
+            ->post('/api/transcribe', ['audio' => UploadedFile::fake()->create('a.webm', 20, 'audio/webm')], ['Accept' => 'application/json'])
+            ->assertOk()->assertJsonPath('text', 'Why this role?');
+        Http::assertSentCount(2);
+    }
+
     public function test_the_key_is_never_sent_to_the_browser(): void
     {
         config(['whisper.groq.key' => 'gsk_secret_value']);

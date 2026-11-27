@@ -36,7 +36,7 @@ web/   React 18, Vite, TypeScript, Tailwind, Google Sans. Built into api/public/
 
 - `POST /api/interviews/{id}/answers` streams the answer as server-sent events and saves it when it is complete.
 - `POST /api/transcribe` sends a short audio clip to Groq `whisper-large-v3-turbo`.
-- The browser records 5 second clips and skips silent ones, so quiet moments cost nothing.
+- The browser cuts the recording where the speaker pauses, so one spoken question is one request. Silence is never sent. If the speech model is busy (rate limit), the server waits and retries.
 - The answer model is `openai/gpt-oss-120b` on Groq. Change `GROQ_MODEL` to use another one.
 
 ## Run it on your computer

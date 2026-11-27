@@ -23,12 +23,19 @@ class Groq
     /** Speech to text. Returns the plain transcript. */
     public function transcribe(UploadedFile $audio, ?string $language = null): string
     {
-        $req = $this->http()->attach('file', file_get_contents($audio->getRealPath()), $audio->getClientOriginalName() ?: 'audio.webm');
+        $bytes = file_get_contents($audio->getRealPath());
         $fields = ['model' => config('whisper.groq.whisper_model'), 'response_format' => 'json', 'temperature' => 0];
         if ($language) {
             $fields['language'] = $language;
         }
-        $res = $req->post('/audio/transcriptions', $fields);
+        // The speech model allows a limited number of requests a minute. When it says "wait", wait a moment and try again.
+        for ($attempt = 1; ; $attempt++) {
+            $res = $this->http()->attach('file', $bytes, $audio->getClientOriginalName() ?: 'audio.webm')->post('/audio/transcriptions', $fields);
+            if ($res->status() !== 429 || $attempt >= 3) {
+                break;
+            }
+            sleep(max(1, min(4, (int) ceil((float) $res->header('retry-after')))));
+        }
         if ($res->failed()) {
             throw new GroqException($this->errorText($res->status(), $res->json('error.message')));
         }

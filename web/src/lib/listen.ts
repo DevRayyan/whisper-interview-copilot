@@ -1,8 +1,18 @@
 export type Source = 'mic' | 'tab'
 
-const SEGMENT_MS = 5000
-/** Below this peak level (0 to 1) a segment is treated as silence and is not sent to the server. */
-const SILENCE_PEAK = 0.04
+/** Level (0 to 1) above which the audio counts as speech. */
+const SPEECH_PEAK = 0.04
+const POLL_MS = 100
+/** A clip ends after this much quiet following speech. */
+const END_SILENCE_MS = 900
+/** The speaker has finished a whole question after this much quiet. */
+const QUIET_MS = 1800
+const MAX_CLIP_MS = 20000
+const MIN_SPEECH_MS = 500
+/** A clip with no speech is dropped and restarted after this long, so memory stays small. */
+const IDLE_RESTART_MS = 8000
+/** Without a level meter, clips are cut by time. */
+const FIXED_CLIP_MS = 6000
 
 function pickMime(): string | undefined {
   const options = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4']
@@ -28,82 +38,132 @@ export async function openStream(source: Source): Promise<MediaStream> {
   return new MediaStream(stream.getAudioTracks())
 }
 
+interface Clip {
+  rec: MediaRecorder
+  chunks: Blob[]
+  startedAt: number
+  speechMs: number
+}
+
 /**
- * Records the stream in short, complete files (each one starts with its own header, so the server can read it)
- * and calls `onSegment` with each one. `blob` is null when the segment was silent.
+ * Records the stream and cuts it where the speaker pauses, so one spoken question becomes one clip
+ * (and one request to the server). `onClip` gets each clip. `onQuiet` fires once when the speaker has been
+ * quiet for a while after a clip, which is when the question is over.
  */
 export class Listener {
-  private recorder: MediaRecorder | null = null
   private ctx: AudioContext | null = null
+  private analyser: AnalyserNode | null = null
+  private timer: ReturnType<typeof setInterval> | null = null
+  private clip: Clip | null = null
   private active = false
+  private lastLoudAt = 0
+  private owesQuiet = false
+  private mime = pickMime()
 
   constructor(
     private stream: MediaStream,
-    private onSegment: (blob: Blob | null) => void,
+    private onClip: (blob: Blob) => void,
+    private onQuiet: () => void,
     private onEnd: () => void,
   ) {}
 
-  start(): void {
+  async start(): Promise<void> {
     this.active = true
     this.stream.getAudioTracks().forEach((t) => t.addEventListener('ended', () => this.stop()))
-    this.next()
-  }
-
-  private next(): void {
-    if (!this.active) return
-    const mime = pickMime()
-    const rec = new MediaRecorder(this.stream, mime ? { mimeType: mime } : undefined)
-    const chunks: Blob[] = []
-    let peak = 0
-    const meter = this.meter(() => rec.state === 'recording', (p) => (peak = Math.max(peak, p)))
-    rec.ondataavailable = (e) => e.data.size > 0 && chunks.push(e.data)
-    rec.onstop = () => {
-      meter()
-      const blob = new Blob(chunks, { type: rec.mimeType || mime || 'audio/webm' })
-      this.onSegment(peak < SILENCE_PEAK || blob.size < 1500 ? null : blob)
-      if (this.active) this.next()
-      else this.onEnd()
-    }
-    rec.start()
-    this.recorder = rec
-    setTimeout(() => rec.state === 'recording' && rec.stop(), SEGMENT_MS)
-  }
-
-  /** Measures the loudest moment of the current segment. Returns a function that stops measuring. */
-  private meter(isOn: () => boolean, report: (peak: number) => void): () => void {
     try {
-      this.ctx ??= new AudioContext()
-      if (this.ctx.state === 'suspended') void this.ctx.resume().catch(() => undefined)
-      const src = this.ctx.createMediaStreamSource(this.stream)
-      const analyser = this.ctx.createAnalyser()
-      analyser.fftSize = 1024
-      src.connect(analyser)
-      const data = new Uint8Array(analyser.fftSize)
-      const timer = setInterval(() => {
-        if (!isOn()) return
-        // A browser can keep the meter paused. Then we cannot tell silence apart, so send the segment.
-        if (this.ctx?.state !== 'running') return report(1)
-        analyser.getByteTimeDomainData(data)
-        let max = 0
-        for (const v of data) max = Math.max(max, Math.abs(v - 128) / 128)
-        report(max)
-      }, 120)
-      return () => {
-        clearInterval(timer)
-        src.disconnect()
+      this.ctx = new AudioContext()
+      if (this.ctx.state === 'suspended') await this.ctx.resume().catch(() => undefined)
+      if (this.ctx.state === 'running') {
+        this.analyser = this.ctx.createAnalyser()
+        this.analyser.fftSize = 1024
+        this.ctx.createMediaStreamSource(this.stream).connect(this.analyser)
       }
     } catch {
-      // Without a level meter every segment is sent. That is slower but still correct.
-      report(1)
-      return () => undefined
+      this.analyser = null
     }
+    this.lastLoudAt = Date.now()
+    this.clip = this.begin()
+    this.timer = setInterval(() => this.tick(), POLL_MS)
+  }
+
+  private begin(): Clip {
+    const rec = new MediaRecorder(this.stream, this.mime ? { mimeType: this.mime } : undefined)
+    const clip: Clip = { rec, chunks: [], startedAt: Date.now(), speechMs: 0 }
+    rec.ondataavailable = (e) => e.data.size > 0 && clip.chunks.push(e.data)
+    rec.start()
+    return clip
+  }
+
+  private level(): number {
+    if (!this.analyser) return 1
+    const data = new Uint8Array(this.analyser.fftSize)
+    this.analyser.getByteTimeDomainData(data)
+    let max = 0
+    for (const v of data) max = Math.max(max, Math.abs(v - 128) / 128)
+    return max
+  }
+
+  private tick(): void {
+    const clip = this.clip
+    if (!this.active || !clip) return
+    const now = Date.now()
+    const age = now - clip.startedAt
+
+    if (!this.analyser) {
+      // No level meter: send fixed pieces and let the empty or filler text decide when a question ends.
+      if (age >= FIXED_CLIP_MS) this.cut(true)
+      return
+    }
+
+    if (this.level() > SPEECH_PEAK) {
+      clip.speechMs += POLL_MS
+      this.lastLoudAt = now
+    }
+    const quietFor = now - this.lastLoudAt
+    if (clip.speechMs >= MIN_SPEECH_MS && (quietFor >= END_SILENCE_MS || age >= MAX_CLIP_MS)) {
+      this.cut(true)
+    } else if (clip.speechMs < MIN_SPEECH_MS && age >= IDLE_RESTART_MS) {
+      this.cut(false)
+    }
+    if (this.owesQuiet && !this.hasSpeech() && quietFor >= QUIET_MS) {
+      this.owesQuiet = false
+      this.onQuiet()
+    }
+  }
+
+  private hasSpeech(): boolean {
+    return (this.clip?.speechMs ?? 0) >= MIN_SPEECH_MS
+  }
+
+  /** Ends the current clip, starts the next one straight away, and hands the finished clip on if it has speech. */
+  private cut(emit: boolean): void {
+    const old = this.clip
+    if (!old) return
+    this.clip = this.active ? this.begin() : null
+    old.rec.onstop = () => {
+      const blob = new Blob(old.chunks, { type: old.rec.mimeType || this.mime || 'audio/webm' })
+      if (emit && blob.size >= 1500) {
+        this.owesQuiet = true
+        this.onClip(blob)
+      }
+      if (!this.active && !this.clip) this.onEnd()
+    }
+    if (old.rec.state === 'recording') old.rec.stop()
   }
 
   stop(): void {
     if (!this.active) return
     this.active = false
-    if (this.recorder?.state === 'recording') this.recorder.stop()
-    else this.onEnd()
+    if (this.timer) clearInterval(this.timer)
+    this.timer = null
+    const last = this.clip
+    this.clip = null
+    if (last && last.rec.state === 'recording') {
+      last.rec.onstop = () => this.onEnd()
+      last.rec.stop()
+    } else {
+      this.onEnd()
+    }
     this.stream.getTracks().forEach((t) => t.stop())
     void this.ctx?.close()
     this.ctx = null

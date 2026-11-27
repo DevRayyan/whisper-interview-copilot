@@ -97,45 +97,50 @@ export default function Live({ id, user, onUser }: Props) {
     [id, user, onUser],
   )
 
-  /** Handles one recorded piece, one at a time and in order. */
-  const onSegment = useCallback(
-    (blob: Blob | null) => {
-      /** A pause right after speech means the question is finished. */
-      const pause = () => {
-        if (spokeRef.current && autoRef.current && heardRef.current.trim()) {
-          const q = heardRef.current
-          setHeardBoth('')
-          void ask(q)
-        }
-        spokeRef.current = false
-      }
+  /** A pause right after speech means the question is finished. */
+  const finishQuestion = useCallback(() => {
+    if (spokeRef.current && autoRef.current && heardRef.current.trim()) {
+      const q = heardRef.current
+      setHeardBoth('')
+      void ask(q)
+    }
+    spokeRef.current = false
+  }, [ask, setHeardBoth])
+
+  /** One spoken clip: turn it into text, one at a time and in order. */
+  const onClip = useCallback(
+    (blob: Blob) => {
       chain.current = chain.current.then(async () => {
-        if (!blob) return pause()
         try {
           const { text } = await api.transcribe(blob, speechLanguage(interviewRef.current?.language ?? 'English'))
-          // The speech model sometimes "hears" these words in near silence.
+          setNotice('')
+          // The speech model sometimes "hears" filler words in near silence.
           if (isRealSpeech(text)) {
             setHeardBoth(joinHeard(heardRef.current, text))
             spokeRef.current = true
           } else {
-            pause()
+            finishQuestion()
           }
         } catch (err) {
           setNotice(err instanceof Error ? err.message : 'Could not hear that.')
         }
       })
     },
-    [ask, setHeardBoth],
+    [finishQuestion, setHeardBoth],
   )
+
+  const onQuiet = useCallback(() => {
+    chain.current = chain.current.then(() => finishQuestion())
+  }, [finishQuestion])
 
   async function startListening() {
     setNotice('')
     try {
       const stream = await openStream(source)
-      const l = new Listener(stream, onSegment, () => setListening(false))
+      const l = new Listener(stream, onClip, onQuiet, () => setListening(false))
       listener.current = l
       spokeRef.current = false
-      l.start()
+      await l.start()
       setListening(true)
     } catch (err) {
       const denied = err instanceof DOMException && (err.name === 'NotAllowedError' || err.name === 'SecurityError')
