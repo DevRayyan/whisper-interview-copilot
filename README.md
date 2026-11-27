@@ -6,7 +6,14 @@
 
 A live interview copilot. Whisper listens to the interview question and writes a ready answer from your resume, in seconds. Practise with it first, then use it with confidence.
 
+**Live app: https://whisper.corevistamedia.com**
+
 Use it to prepare and to practise, and follow the rules of the company you are interviewing with.
+
+<p align="center">
+  <img src="docs/landing.png" alt="Whisper landing page" width="49%" />
+  <img src="docs/dashboard.png" alt="Whisper dashboard with the interview setup and resume" width="49%" />
+</p>
 
 ## What it does
 
