@@ -30,9 +30,9 @@ Use it to prepare and to practise, and follow the rules of the company you are i
 | **Live listening** | Hears the question from the microphone or a meeting tab and starts writing the moment the speaker pauses |
 | **Interruptions** | A new question stops the answer that is still being written and starts the next one. Two parts of one sentence are joined |
 | **Ignores noise** | "Sorry", "okay", small talk and background sound get no answer and use no daily quota |
-| **Short answers** | Only what was asked, as 1 to 3 short lines or bullets (about 40 words). Styles: concise, detailed, STAR and bullets |
+| **Simple, short answers** | Plain everyday English, 2 or 3 short lines (about 30 words), one sentence per line, no bullets. Only what was asked. Styles: concise, detailed, STAR and bullets |
 | **Made from your resume** | Upload a PDF or Word file once. Missing facts show as `[a placeholder]` for you to fill in, never invented |
-| **Coding questions** | One line for the approach, the code, and one line for the time and space cost |
+| **Coding questions** | Code only when you are asked to write or fix code, with one line for the idea. Questions that ask to explain get plain words |
 | **Languages** | English, Urdu, Hindi, Arabic, Spanish, French and German |
 | **Typed questions** | Type a question when you cannot use the microphone |
 | **History** | Every question and answer is saved per interview |

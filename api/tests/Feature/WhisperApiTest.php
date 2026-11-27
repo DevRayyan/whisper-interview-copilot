@@ -135,7 +135,7 @@ class WhisperApiTest extends TestCase
         Http::assertSent(function ($request) {
             $system = $request['messages'][0]['content'] ?? '';
 
-            return str_contains($system, 'ONLY what was asked') && str_contains($system, 'LAST question') && str_contains($system, 'No paragraphs') && str_contains($system, 'about 40 words');
+            return str_contains($system, 'ONLY what was asked') && str_contains($system, 'LAST question') && str_contains($system, 'very simple') && str_contains($system, 'about 30 words');
         });
     }
 
@@ -151,7 +151,7 @@ class WhisperApiTest extends TestCase
         Http::assertSent(function ($request) {
             $system = $request['messages'][0]['content'] ?? '';
 
-            return str_contains($system, 'Worked at Cosmos Soft') && str_contains($system, 'Answer in Urdu') && str_contains($system, 'STAR');
+            return str_contains($system, 'Worked at Cosmos Soft') && str_contains($system, 'Answer in Urdu') && str_contains($system, 'Situation, Task, Action, Result');
         });
     }
 
