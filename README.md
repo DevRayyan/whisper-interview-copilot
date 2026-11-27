@@ -1,95 +1,129 @@
 <p align="center">
-  <img src="web/public/brand/whisper-logo.svg" alt="Whisper" height="64" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="web/public/brand/whisper-logo-light.svg">
+    <img src="web/public/brand/whisper-logo.svg" alt="Whisper" width="300">
+  </picture>
 </p>
 
-# Whisper
+<p align="center"><strong>Hear the question. Get the answer. Stay calm.</strong></p>
 
-A live interview copilot. Whisper listens to the interview question and writes a ready answer from your resume, in seconds. Practise with it first, then use it with confidence.
+<p align="center">
+  A product of <a href="https://corevistamedia.com">CoreVistaMedia</a> ·
+  <a href="mailto:sales@corevistamedia.com">sales@corevistamedia.com</a>
+</p>
 
-**Live app: https://whisper.corevistamedia.com**
+Whisper is a live interview copilot. It listens to the interview question and writes a short, ready answer from your own resume in seconds, so you can read it out loud. Practise with it first, then use it with confidence. Live at [whisper.corevistamedia.com](https://whisper.corevistamedia.com).
 
 Use it to prepare and to practise, and follow the rules of the company you are interviewing with.
 
-<p align="center">
-  <img src="docs/landing.png" alt="Whisper landing page" width="49%" />
-  <img src="docs/dashboard.png" alt="Whisper dashboard with the interview setup and resume" width="49%" />
-</p>
+## Tech stack
 
-## What it does
+- **API:** PHP 8.3, Laravel 13, Sanctum tokens and MySQL
+- **App:** React 18, TypeScript, Vite 5 and Tailwind CSS 3, with Google Sans
+- **AI:** Groq. `whisper-large-v3-turbo` turns speech into text and `openai/gpt-oss-120b` writes the answers
+- PHPUnit and Vitest
 
-| | |
+## Features
+
+| Area | What it does |
 |---|---|
-| **Live listening** | Hears the question from your microphone or a meeting tab (Groq Whisper) and starts writing the moment the speaker pauses. If a new question comes in, the old answer stops and the new one starts. Noise, "sorry" and small talk are ignored. |
-| **Made from your resume** | Upload a PDF or Word file once. Answers use your real experience. A missing fact is shown as `[a placeholder]` for you to fill in, never invented. |
-| **Coding questions** | A short approach, a code block, and the time and space cost. |
-| **Languages** | English, Urdu, Hindi, Arabic, Spanish, French, German. |
-| **Short answers** | Only what was asked, as 1 to 3 short lines or bullets (about 40 words), so you can read them out loud. Styles: concise, detailed, STAR, bullets. |
-| **History** | Every question and answer is saved per interview. |
-| **Plans** | Free (10 answers a day) and Pro (unlimited). Limits live in `api/config/whisper.php`. |
+| **Live listening** | Hears the question from the microphone or a meeting tab and starts writing the moment the speaker pauses |
+| **Interruptions** | A new question stops the answer that is still being written and starts the next one. Two parts of one sentence are joined |
+| **Ignores noise** | "Sorry", "okay", small talk and background sound get no answer and use no daily quota |
+| **Short answers** | Only what was asked, as 1 to 3 short lines or bullets (about 40 words). Styles: concise, detailed, STAR and bullets |
+| **Made from your resume** | Upload a PDF or Word file once. Missing facts show as `[a placeholder]` for you to fill in, never invented |
+| **Coding questions** | One line for the approach, the code, and one line for the time and space cost |
+| **Languages** | English, Urdu, Hindi, Arabic, Spanish, French and German |
+| **Typed questions** | Type a question when you cannot use the microphone |
+| **History** | Every question and answer is saved per interview |
+| **Plans** | Free (10 answers a day) and Pro (unlimited). Limits are in `api/config/whisper.php` |
+| **Security** | The Groq key stays on the server, answers are streamed through the API, every interview is checked to belong to its owner, and sign-in and uploads are rate limited |
 
-## How it is built
+## Project structure
 
-```
-api/   Laravel 13, MySQL, Sanctum tokens. Talks to Groq. The key never reaches the browser.
-web/   React 18, Vite, TypeScript, Tailwind, Google Sans. Built into api/public/spa.
-```
+| Folder | Contents |
+|---|---|
+| `api/` | The API (Laravel). Sign-in, interviews, answers, speech to text, plans |
+| `api/app/Services/` | `Groq` (speech and chat requests, retries) and `Prompts` (what the answer must look like) |
+| `api/tests/` | Feature tests with Groq faked |
+| `web/` | The app (React) |
+| `web/src/lib/listen.ts` | Records the microphone and cuts the audio where the speaker pauses |
+| `web/scripts/make-logo.mjs` | Builds the logo files in `web/public/brand/` |
 
-- `POST /api/interviews/{id}/answers` streams the answer as server-sent events and saves it when it is complete.
-- `POST /api/transcribe` sends a short audio clip to Groq `whisper-large-v3-turbo`.
-- The browser cuts the recording where the speaker pauses, so one spoken question is one request. Silence is never sent. If the speech model is busy (rate limit), the server waits and retries.
-- The answer model is `openai/gpt-oss-120b` on Groq. Change `GROQ_MODEL` to use another one.
+In production the React build is served by Laravel from `api/public/spa`, so the app and the API share one address.
 
-## Run it on your computer
+## Local setup
 
-You need PHP 8.3, Composer, Node 18 and MySQL.
+You need PHP 8.3, Composer, Node.js 18 or newer and MySQL.
+
+**API**
 
 ```bash
-# 1. Backend
 cd api
 composer install
 cp .env.example .env
 php artisan key:generate
-# create a database called "whisper", set DB_* and GROQ_API_KEY in .env
+```
+
+Create a database called `whisper`, set the `DB_*` values and `GROQ_API_KEY` in `.env`, then:
+
+```bash
 php artisan migrate
 php artisan serve --port=8765
+```
 
-# 2. Front end (in a second terminal)
+**App**, in a second terminal:
+
+```bash
 cd web
 npm install
-npm run dev          # http://localhost:5173, /api is proxied to port 8765
+npm run dev
 ```
+
+The app runs on port 5173 and sends `/api` to port 8765.
 
 ## Tests
 
 ```bash
-cd api && php artisan test     # sign-up, ownership, streaming, limits, errors
-cd web && npm test             # parsing, formatting, routing
+cd api && php artisan test
+cd web && npm test && npx tsc --noEmit
 ```
 
-## Build for the server
+The API tests cover sign-up and sign-in, ownership of interviews, streaming, the daily limit, skipped noise, retries when Groq is busy, and that no database error or key reaches the browser.
 
-```bash
-cd web && npm run build        # writes api/public/spa
-```
+## Environment settings
 
-Upload `api/` (without `vendor`, `node_modules` and `.env`), run `composer install --no-dev --optimize-autoloader`, set the `.env` values on the server, then run `php artisan migrate --force` and `php artisan config:cache`. Point the web root at `api/public`.
+Set these in `api/.env`.
 
-## Settings (`api/.env`)
-
-| Name | What it is |
+| Setting | Purpose |
 |---|---|
-| `GROQ_API_KEY` | Your Groq key. Replace it with a paid key when you need more speed. |
-| `GROQ_MODEL` | Model that writes the answers. |
-| `GROQ_WHISPER_MODEL` | Model that turns speech into text. |
-| `DB_*` | MySQL connection. |
+| `APP_ENV`, `APP_DEBUG`, `APP_URL` | Application mode and public address. Keep `APP_DEBUG=false` on a public server |
+| `DB_*` | MySQL connection |
+| `GROQ_API_KEY` | Your Groq key. Use a paid key when many people use the app at once |
+| `GROQ_MODEL` | Model that writes the answers |
+| `GROQ_WHISPER_MODEL` | Model that turns speech into text |
 
-## Make someone a Pro user
+## Deployment
+
+Pushing to GitHub does **not** update the live site. Deployment is a separate step:
+
+1. Run `npm run build` in `web/`. It writes the app to `api/public/spa`.
+2. Upload `api/` without `vendor`, `node_modules`, `tests`, `.env`, `storage` and `bootstrap/cache`.
+3. On the server, run `composer install --no-dev --optimize-autoloader` and `php artisan migrate --force`.
+4. Keep the application outside the web root. The web folder holds `index.php`, `.htaccess` and `spa/`. Its `index.php` loads the application from its real path and calls `usePublicPath(__DIR__)`.
+5. Check the live pages, then sign in and ask one question.
+
+To make someone a Pro user:
 
 ```bash
 php artisan tinker
 >>> App\Models\User::where('email', 'a@b.com')->update(['plan' => 'pro']);
 ```
 
-## Licence
+## Security
 
-MIT
+Never commit `.env` files, API keys or database passwords. Replace any secret that has been shared in a chat, ticket or screenshot. Add a test for every new endpoint that handles a person's data. No software is guaranteed to be free of vulnerabilities, so keep dependencies up to date.
+
+## Copyright
+
+© 2026 CoreVistaMedia. All rights reserved.
