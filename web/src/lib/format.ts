@@ -30,6 +30,40 @@ export function joinHeard(heard: string, piece: string): string {
   return heard.trim() ? `${heard.trim()} ${p}` : p
 }
 
+/** A question heard this soon after the last one is treated as part of it (the interviewer only paused). */
+export const CONTINUE_MS = 10000
+
+/** Worth sending for an answer: a question mark, or at least three words. */
+export function shouldAsk(text: string): boolean {
+  const t = text.trim()
+  return t.includes('?') || t.split(/\s+/).filter(Boolean).length >= 3
+}
+
+/** Joins what was heard before with what came right after. The model answers the last question. */
+export function mergeQuestion(before: string, after: string): string {
+  return joinHeard(before, after)
+}
+
+export type Line = { kind: 'line'; text: string } | { kind: 'list'; items: string[] }
+
+/** Splits a short answer into lines, grouping lines that start with "- " or "• " into one bullet list. */
+export function parseLines(text: string): Line[] {
+  const out: Line[] = []
+  for (const raw of text.split('\n')) {
+    const line = raw.trim()
+    if (!line) continue
+    const m = line.match(/^(?:[-*•]|\d+[.)])\s+(.*)$/)
+    if (m) {
+      const last = out[out.length - 1]
+      if (last?.kind === 'list') last.items.push(m[1])
+      else out.push({ kind: 'list', items: [m[1]] })
+    } else {
+      out.push({ kind: 'line', text: line })
+    }
+  }
+  return out
+}
+
 const PHANTOM = /^(thank you|thanks|thanks for watching|thank you for watching|you|bye|okay|ok|\.+)[.!\s]*$/i
 
 /** False for an empty transcript or the filler words a speech model invents when it only hears noise. */

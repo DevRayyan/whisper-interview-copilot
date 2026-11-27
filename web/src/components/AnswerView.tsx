@@ -1,11 +1,13 @@
 import { useState } from 'react'
-import { splitBlocks } from '../lib/format'
+import { parseLines, splitBlocks } from '../lib/format'
 
 export interface Entry {
   key: string
   question: string
   text: string
   streaming?: boolean
+  /** Stopped because a new question came in while this one was still being written. */
+  interrupted?: boolean
   error?: string
 }
 
@@ -66,11 +68,26 @@ export default function AnswerView({ entry }: { entry: Entry }) {
                 <code>{b.content}</code>
               </pre>
             ) : (
-              <p key={i} className="whitespace-pre-wrap">
-                <Inline text={b.content} />
-              </p>
+              <div key={i} className="space-y-1.5">
+                {parseLines(b.content).map((l, j) =>
+                  l.kind === 'list' ? (
+                    <ul key={j} className="list-disc space-y-1 pl-5 marker:text-brand-700">
+                      {l.items.map((item, k) => (
+                        <li key={k}>
+                          <Inline text={item} />
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p key={j}>
+                      <Inline text={l.text} />
+                    </p>
+                  ),
+                )}
+              </div>
             ),
           )}
+          {entry.interrupted && <p className="text-xs font-semibold text-amber-700">Stopped because a new question came in.</p>}
           {entry.streaming && !entry.text && <span className="text-sm text-gray-500">Writing your answer…</span>}
         </div>
       )}

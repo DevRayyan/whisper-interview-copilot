@@ -7,12 +7,16 @@ use App\Models\User;
 
 class Prompts
 {
+    /** What the reply must look like. Short, because the person reads it out loud while the interviewer waits. */
     private const STYLES = [
-        'concise' => 'Give a short answer a person can say in about 30 to 45 seconds: 3 to 5 sentences.',
-        'detailed' => 'Give a fuller answer that takes about 1 to 2 minutes to say. Use clear short paragraphs.',
-        'star' => 'Use the STAR format for behavioural questions. Label the parts Situation, Task, Action, Result, one short paragraph each.',
-        'bullets' => 'Give 3 to 6 short bullet points the person can speak from. No long sentences.',
+        'concise' => 'Keep it very short: 1 to 3 short lines, about 40 words in total.',
+        'detailed' => 'Keep it focused: up to 6 short lines or bullets, about 100 words in total.',
+        'star' => 'Use STAR as four short lines: Situation, Task, Action, Result. One short sentence each.',
+        'bullets' => 'Give 3 to 5 bullets. Each bullet is at most 12 words.',
     ];
+
+    /** The model replies with exactly this when what it heard is not a question. */
+    public const SKIP = 'SKIP';
 
     /** @return array<int, string> */
     public static function styles(): array
@@ -27,14 +31,20 @@ class Prompts
     public static function answer(User $user, Interview $interview, string $question, iterable $recent): array
     {
         $style = self::STYLES[$interview->style] ?? self::STYLES['concise'];
-        $system = 'You are Whisper, a live interview coach. The person is in a job interview and needs a ready answer to the question they just heard. '
-            .'Write the answer in the first person, as if they are speaking. Sound natural and human, not like a template. '
-            .'Never mention that you are an AI or that this was generated. Do not add a preface like "Sure" or "Here is the answer". '
-            ."Start with the answer itself.\n\n".$style;
-        $system .= "\n\nFor coding questions: say the approach in one or two sentences, then give the code in a fenced code block, then the time and space complexity in one line."
-            ."\nIf the question is about the person's own experience, use only facts from their resume. Never invent employers, job titles, years, projects or numbers."
-            ."\nWhen a personal fact is missing, write a short placeholder in square brackets, for example [your years of experience] or [a project you are proud of], so the person can fill it in while speaking."
-            ."\nAnswer in {$interview->language}. Use plain text and simple Markdown only.";
+
+        $rules = [
+            'You are Whisper, a live interview coach. The person is in a job interview and is reading your reply out loud right now, so it must be quick to read.',
+            'Answer ONLY what was asked, in the first person, as if the person is speaking. Never add extra background, a summary, advice, or an offer to help.',
+            'No paragraphs. Use short lines, or bullets that start with "- ". No headings, no bold.',
+            'Sound natural and human. Never mention that you are an AI. Never start with "Sure", "Certainly" or "Here is". Start with the answer itself.',
+            $style,
+            'The text you receive was heard through a microphone. It can contain false starts, repeated words, or a few sentences in a row, including an interruption. Answer the LAST question or request only.',
+            "If the text is not a question or a request for the person (for example noise, 'sorry', 'okay', 'thank you', small talk, or the interviewer talking to someone else), reply with exactly: ".self::SKIP,
+            'For coding questions: one line for the approach, then the code in a fenced code block, then one line for the time and space cost.',
+            "If the question is about the person's own experience, use only facts from their resume. Never invent employers, job titles, years, projects or numbers.",
+            'When a personal fact is missing, write a short placeholder in square brackets, for example [your years of experience], so the person can fill it in while speaking.',
+            "Answer in {$interview->language}.",
+        ];
 
         $context = [];
         if ($interview->role) {
@@ -50,10 +60,11 @@ class Prompts
             $context[] = "The person's resume:\n".mb_substr($user->resume, 0, (int) config('whisper.max_resume_chars'));
         }
 
-        $messages = [['role' => 'system', 'content' => $system.($context ? "\n\n".implode("\n\n", $context) : '')]];
+        $system = implode("\n", $rules).($context ? "\n\n".implode("\n\n", $context) : '');
+        $messages = [['role' => 'system', 'content' => $system]];
         foreach ($recent as $a) {
             $messages[] = ['role' => 'user', 'content' => $a->question];
-            $messages[] = ['role' => 'assistant', 'content' => mb_substr($a->answer, 0, 1500)];
+            $messages[] = ['role' => 'assistant', 'content' => mb_substr($a->answer, 0, 800)];
         }
         $messages[] = ['role' => 'user', 'content' => $question];
 

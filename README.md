@@ -19,11 +19,11 @@ Use it to prepare and to practise, and follow the rules of the company you are i
 
 | | |
 |---|---|
-| **Live listening** | Hears the question from your microphone or a meeting tab (Groq Whisper), waits for the pause, then answers on its own. |
+| **Live listening** | Hears the question from your microphone or a meeting tab (Groq Whisper) and starts writing the moment the speaker pauses. If a new question comes in, the old answer stops and the new one starts. Noise, "sorry" and small talk are ignored. |
 | **Made from your resume** | Upload a PDF or Word file once. Answers use your real experience. A missing fact is shown as `[a placeholder]` for you to fill in, never invented. |
 | **Coding questions** | A short approach, a code block, and the time and space cost. |
 | **Languages** | English, Urdu, Hindi, Arabic, Spanish, French, German. |
-| **Answer styles** | Concise, detailed, STAR, bullet points. |
+| **Short answers** | Only what was asked, as 1 to 3 short lines or bullets (about 40 words), so you can read them out loud. Styles: concise, detailed, STAR, bullets. |
 | **History** | Every question and answer is saved per interview. |
 | **Plans** | Free (10 answers a day) and Pro (unlimited). Limits live in `api/config/whisper.php`. |
 

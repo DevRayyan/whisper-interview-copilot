@@ -4,9 +4,9 @@ export type Source = 'mic' | 'tab'
 const SPEECH_PEAK = 0.04
 const POLL_MS = 100
 /** A clip ends after this much quiet following speech. */
-const END_SILENCE_MS = 900
-/** The speaker has finished a whole question after this much quiet. */
-const QUIET_MS = 1800
+const END_SILENCE_MS = 700
+/** The speaker has finished a whole question after this much quiet. It is measured from the last sound. */
+const QUIET_MS = 700
 const MAX_CLIP_MS = 20000
 const MIN_SPEECH_MS = 500
 /** A clip with no speech is dropped and restarted after this long, so memory stays small. */

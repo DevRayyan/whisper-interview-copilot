@@ -51,7 +51,7 @@ class Groq
     public function stream(array $messages, callable $onToken): string
     {
         $model = config('whisper.groq.model');
-        $body = ['model' => $model, 'messages' => $messages, 'stream' => true, 'temperature' => 0.5, 'max_tokens' => 1200];
+        $body = ['model' => $model, 'messages' => $messages, 'stream' => true, 'temperature' => 0.4, 'max_tokens' => 700];
         if (str_contains($model, 'gpt-oss')) {
             $body['reasoning_effort'] = 'low';
         }

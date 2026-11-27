@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isRealSpeech, joinHeard, speechLanguage, splitBlocks } from './format'
+import { isRealSpeech, joinHeard, mergeQuestion, parseLines, shouldAsk, speechLanguage, splitBlocks } from './format'
 
 describe('splitBlocks', () => {
   it('returns plain text as one block', () => {
@@ -52,6 +52,39 @@ describe('isRealSpeech', () => {
   it('accepts a real question', () => {
     expect(isRealSpeech('Tell me about yourself.')).toBe(true)
     expect(isRealSpeech('Thank you for coming, tell me about your last job.')).toBe(true)
+  })
+})
+
+describe('shouldAsk', () => {
+  it('ignores one or two words without a question mark', () => {
+    expect(shouldAsk("I'm sorry.")).toBe(false)
+    expect(shouldAsk('okay')).toBe(false)
+  })
+  it('accepts three words or a question mark', () => {
+    expect(shouldAsk('Tell me about yourself')).toBe(true)
+    expect(shouldAsk('Why?')).toBe(true)
+  })
+})
+
+describe('mergeQuestion', () => {
+  it('puts the new words after the old ones', () => {
+    expect(mergeQuestion('Tell me about', 'your last project')).toBe('Tell me about your last project')
+  })
+})
+
+describe('parseLines', () => {
+  it('groups bullets and keeps plain lines', () => {
+    expect(parseLines('Intro line\n- one\n- two\n* three\nEnd')).toEqual([
+      { kind: 'line', text: 'Intro line' },
+      { kind: 'list', items: ['one', 'two', 'three'] },
+      { kind: 'line', text: 'End' },
+    ])
+  })
+  it('reads numbered lines as a list and skips empty ones', () => {
+    expect(parseLines('1. a\n\n2) b')).toEqual([{ kind: 'list', items: ['a', 'b'] }])
+  })
+  it('returns nothing for empty text', () => {
+    expect(parseLines('  \n ')).toEqual([])
   })
 })
 

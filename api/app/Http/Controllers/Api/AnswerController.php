@@ -39,7 +39,28 @@ class AnswerController extends Controller
                 flush();
             };
             try {
-                $full = trim($groq->stream($messages, fn (string $piece) => $send(['t' => $piece])));
+                // A reply of exactly SKIP means "that was not a question". Hold the first few letters back until we know.
+                $held = '';
+                $decided = false;
+                $full = trim($groq->stream($messages, function (string $piece) use ($send, &$held, &$decided) {
+                    if ($decided) {
+                        return $send(['t' => $piece]);
+                    }
+                    $held .= $piece;
+                    $probe = strtoupper(trim($held));
+                    if (strlen($probe) < strlen(Prompts::SKIP) && str_starts_with(Prompts::SKIP, $probe)) {
+                        return;
+                    }
+                    $decided = true;
+                    if ($probe !== Prompts::SKIP) {
+                        $send(['t' => $held]);
+                    }
+                }));
+                if (strtoupper(rtrim($full, ". \n")) === Prompts::SKIP) {
+                    $send(['skip' => true]);
+
+                    return;
+                }
                 if ($full === '') {
                     $send(['error' => 'The AI sent an empty answer. Please try again.']);
 

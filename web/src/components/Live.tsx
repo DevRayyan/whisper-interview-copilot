@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, streamAnswer, type Interview, type User } from '../lib/api'
-import { isRealSpeech, joinHeard, speechLanguage } from '../lib/format'
+import { CONTINUE_MS, isRealSpeech, joinHeard, mergeQuestion, shouldAsk, speechLanguage } from '../lib/format'
 import { Listener, canListen, openStream, type Source } from '../lib/listen'
 import AnswerView, { type Entry } from './AnswerView'
 
@@ -8,6 +8,14 @@ interface Props {
   id: number
   user: User
   onUser: (u: User) => void
+}
+
+/** The answer being written right now. */
+interface Running {
+  key: string
+  question: string
+  startedAt: number
+  ctl: AbortController
 }
 
 export default function Live({ id, user, onUser }: Props) {
@@ -18,21 +26,23 @@ export default function Live({ id, user, onUser }: Props) {
   const [listening, setListening] = useState(false)
   const [source, setSource] = useState<Source>('mic')
   const [auto, setAuto] = useState(true)
-  const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const [typed, setTyped] = useState('')
 
   const heardRef = useRef('')
-  const busyRef = useRef(false)
+  const runningRef = useRef<Running | null>(null)
+  const userRef = useRef(user)
+  const onUserRef = useRef(onUser)
   const autoRef = useRef(true)
   const spokeRef = useRef(false)
   const listener = useRef<Listener | null>(null)
   const chain = useRef<Promise<void>>(Promise.resolve())
-  const abort = useRef<AbortController | null>(null)
   const interviewRef = useRef<Interview | null>(null)
   const endRef = useRef<HTMLDivElement>(null)
 
   autoRef.current = auto
+  userRef.current = user
+  onUserRef.current = onUser
   interviewRef.current = interview
 
   useEffect(() => {
@@ -54,7 +64,7 @@ export default function Live({ id, user, onUser }: Props) {
   useEffect(
     () => () => {
       listener.current?.stop()
-      abort.current?.abort()
+      runningRef.current?.ctl.abort()
     },
     [],
   )
@@ -68,33 +78,53 @@ export default function Live({ id, user, onUser }: Props) {
     setHeard(v)
   }, [])
 
+  /**
+   * Starts an answer. A new question stops the answer that is still being written, so the person is never stuck on
+   * old text. With "continues" (heard on the microphone), a question that comes right after another one is joined
+   * to it, because the interviewer may have only paused in the middle of a sentence.
+   */
   const ask = useCallback(
-    async (raw: string) => {
-      const question = raw.trim()
-      if (question.length < 3 || busyRef.current) return
-      busyRef.current = true
-      setBusy(true)
-      setNotice('')
+    async (raw: string, opts: { continues?: boolean } = {}) => {
+      let question = raw.trim()
+      if (question.length < 3) return
+      const prev = runningRef.current
+      const drop: string[] = []
+      if (prev) {
+        prev.ctl.abort()
+        if (opts.continues && Date.now() - prev.startedAt < CONTINUE_MS) {
+          question = mergeQuestion(prev.question, question)
+          drop.push(prev.key)
+        }
+      }
       const key = `n${Date.now()}`
-      setEntries((e) => [...e, { key, question, text: '', streaming: true }])
       const ctl = new AbortController()
-      abort.current = ctl
-      const patch = (p: Partial<Entry> | ((x: Entry) => Partial<Entry>)) =>
-        setEntries((list) => list.map((x) => (x.key === key ? { ...x, ...(typeof p === 'function' ? p(x) : p) } : x)))
+      runningRef.current = { key, question, startedAt: Date.now(), ctl }
+      setNotice('')
+      setEntries((list) => [
+        ...list.filter((x) => !drop.includes(x.key)).map((x) => (x.streaming ? { ...x, streaming: false, interrupted: true } : x)),
+        { key, question, text: '', streaming: true },
+      ])
+      const patch = (p: (x: Entry) => Partial<Entry>) => setEntries((list) => list.map((x) => (x.key === key ? { ...x, ...p(x) } : x)))
       try {
-        const usage = await streamAnswer(id, question, (piece) => patch((x) => ({ text: x.text + piece })), ctl.signal)
-        patch({ streaming: false })
-        if (usage) onUser({ ...user, usage })
+        const r = await streamAnswer(id, question, (piece) => patch((x) => ({ text: x.text + piece })), ctl.signal)
+        if (r.skipped) {
+          // It was not a question (noise, "sorry", small talk). Show nothing.
+          setEntries((list) => list.filter((x) => x.key !== key))
+        } else {
+          patch(() => ({ streaming: false }))
+          if (r.usage) onUserRef.current({ ...userRef.current, usage: r.usage })
+        }
       } catch (err) {
         if ((err as Error).name === 'AbortError') return
         const message = err instanceof Error ? err.message : 'Something went wrong.'
-        patch({ streaming: false, error: message })
+        patch(() => ({ streaming: false, error: message }))
       } finally {
-        busyRef.current = false
-        setBusy(false)
+        if (runningRef.current?.key === key) {
+          runningRef.current = null
+        }
       }
     },
-    [id, user, onUser],
+    [id],
   )
 
   /** A pause right after speech means the question is finished. */
@@ -102,7 +132,8 @@ export default function Live({ id, user, onUser }: Props) {
     if (spokeRef.current && autoRef.current && heardRef.current.trim()) {
       const q = heardRef.current
       setHeardBoth('')
-      void ask(q)
+      // Noise and one-word replies are not worth an answer.
+      if (shouldAsk(q)) void ask(q, { continues: true })
     }
     spokeRef.current = false
   }, [ask, setHeardBoth])
@@ -249,7 +280,7 @@ export default function Live({ id, user, onUser }: Props) {
               {listening && <span className="chip bg-brand-100 text-brand-800">Listening</span>}
             </div>
             <textarea className="field mt-2" rows={3} value={heard} onChange={(e) => setHeardBoth(e.target.value)} placeholder="The question appears here. You can edit it." aria-label="Heard text" />
-            <button type="button" className="btn-primary mt-2 w-full" disabled={busy || heard.trim().length < 3} onClick={() => { const q = heard; setHeardBoth(''); void ask(q) }}>
+            <button type="button" className="btn-primary mt-2 w-full" disabled={heard.trim().length < 3} onClick={() => { const q = heard; setHeardBoth(''); void ask(q) }}>
               Get answer
             </button>
           </section>
@@ -290,7 +321,7 @@ export default function Live({ id, user, onUser }: Props) {
               <button
                 type="button"
                 onClick={submitTyped}
-                disabled={busy || typed.trim().length < 3}
+                disabled={typed.trim().length < 3}
                 aria-label="Get answer"
                 className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-700 text-white transition-colors hover:bg-brand-800 disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-gray-400"
               >

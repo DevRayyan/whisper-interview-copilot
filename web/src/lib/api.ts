@@ -134,8 +134,14 @@ export async function readEvents(res: Response, onEvent: (data: Record<string, u
   }
 }
 
-/** Asks for an answer and streams it. Resolves with the new usage numbers. */
-export async function streamAnswer(interviewId: number, question: string, onText: (piece: string) => void, signal?: AbortSignal): Promise<Usage | null> {
+export interface AnswerResult {
+  usage: Usage | null
+  /** True when the server decided what was heard was not a question, so there is no answer. */
+  skipped: boolean
+}
+
+/** Asks for an answer and streams it, piece by piece. Resolves with the new usage numbers. */
+export async function streamAnswer(interviewId: number, question: string, onText: (piece: string) => void, signal?: AbortSignal): Promise<AnswerResult> {
   const headers: Record<string, string> = { Accept: 'text/event-stream', 'Content-Type': 'application/json' }
   const token = getToken()
   if (token) headers.Authorization = `Bearer ${token}`
@@ -148,12 +154,14 @@ export async function streamAnswer(interviewId: number, question: string, onText
   }
   if (!res.ok) throw await failure(res)
   let usage: Usage | null = null
+  let skipped = false
   let error = ''
   await readEvents(res, (d) => {
     if (typeof d.t === 'string') onText(d.t)
     else if (typeof d.error === 'string') error = d.error
+    else if (d.skip) skipped = true
     else if (d.done) usage = { used: Number(d.used), limit: d.limit === null ? null : Number(d.limit) }
   })
   if (error) throw new ApiError(error, 502)
-  return usage
+  return { usage, skipped }
 }

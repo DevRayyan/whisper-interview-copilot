@@ -94,6 +94,51 @@ class WhisperApiTest extends TestCase
         $this->assertSame(1, $user->usedToday());
     }
 
+    public function test_something_that_is_not_a_question_is_skipped_and_not_saved_or_counted(): void
+    {
+        config(['whisper.groq.key' => 'test-key']);
+        Http::fake(['api.groq.com/*' => Http::response($this->sse('SK', 'IP'), 200)]);
+        $user = User::factory()->create();
+        $interview = $this->makeInterview($user);
+
+        $body = $this->actingAs($user, 'sanctum')->post("/api/interviews/{$interview->id}/answers", ['question' => "I'm sorry."])->streamedContent();
+
+        $this->assertStringContainsString('"skip":true', $body);
+        $this->assertStringNotContainsString('"t":"SK"', $body);
+        $this->assertDatabaseCount('answers', 0);
+        $this->assertSame(0, $user->usedToday());
+    }
+
+    public function test_an_answer_that_starts_like_skip_but_is_not_is_still_sent(): void
+    {
+        config(['whisper.groq.key' => 'test-key']);
+        Http::fake(['api.groq.com/*' => Http::response($this->sse('SK', 'ILLS: PHP, Laravel'), 200)]);
+        $user = User::factory()->create();
+        $interview = $this->makeInterview($user);
+
+        $body = $this->actingAs($user, 'sanctum')->post("/api/interviews/{$interview->id}/answers", ['question' => 'What are your skills?'])->streamedContent();
+
+        $this->assertStringContainsString('SKILLS: PHP, Laravel', $body);
+        $this->assertStringNotContainsString('"skip"', $body);
+        $this->assertDatabaseHas('answers', ['answer' => 'SKILLS: PHP, Laravel']);
+    }
+
+    public function test_the_prompt_asks_for_short_answers_to_the_last_question(): void
+    {
+        config(['whisper.groq.key' => 'test-key']);
+        Http::fake(['api.groq.com/*' => Http::response($this->sse('ok'), 200)]);
+        $user = User::factory()->create();
+        $interview = $this->makeInterview($user);
+
+        $this->actingAs($user, 'sanctum')->post("/api/interviews/{$interview->id}/answers", ['question' => 'Tell me about yourself'])->streamedContent();
+
+        Http::assertSent(function ($request) {
+            $system = $request['messages'][0]['content'] ?? '';
+
+            return str_contains($system, 'ONLY what was asked') && str_contains($system, 'LAST question') && str_contains($system, 'No paragraphs') && str_contains($system, 'about 40 words');
+        });
+    }
+
     public function test_the_prompt_contains_the_resume_and_the_language(): void
     {
         config(['whisper.groq.key' => 'test-key']);
